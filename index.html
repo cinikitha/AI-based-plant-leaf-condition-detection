@@ -1,0 +1,417 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Plant Leaf Detection System</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: linear-gradient(135deg, #e8f5e9, #c8e6c9);
+    color: #23452c;
+}
+
+header {
+    background: #1b5e20;
+    color: white;
+    text-align: center;
+    padding: 25px 15px;
+}
+
+header h1 {
+    margin: 0;
+    font-size: 28px;
+}
+
+header p {
+    margin-bottom: 0;
+}
+
+.container {
+    max-width: 650px;
+    margin: 35px auto;
+    padding: 25px;
+    background: white;
+    border-radius: 16px;
+    box-shadow: 0 5px 20px #0002;
+    text-align: center;
+}
+
+h2 {
+    color: #2e7d32;
+}
+
+.upload-area {
+    border: 2px dashed #4caf50;
+    padding: 25px;
+    border-radius: 12px;
+    margin: 20px 0;
+}
+
+input[type=file] {
+    max-width: 100%;
+    margin: 15px;
+}
+
+button {
+    background: #2e7d32;
+    color: white;
+    border: none;
+    padding: 12px 22px;
+    border-radius: 8px;
+    margin: 8px;
+    cursor: pointer;
+    font-size: 15px;
+}
+
+button:hover {
+    background: #1b5e20;
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+#preview {
+    max-width: 100%;
+    max-height: 300px;
+    margin: 15px auto;
+    border-radius: 12px;
+    display: none;
+}
+
+#webcam-container canvas {
+    max-width: 100%;
+    border-radius: 12px;
+}
+
+.result {
+    background: #e8f5e9;
+    border-radius: 12px;
+    padding: 18px;
+    margin-top: 20px;
+    display: none;
+}
+
+.result h3 {
+    color: #1b5e20;
+}
+
+.prediction {
+    text-align: left;
+    margin: 15px 0;
+}
+
+.progress {
+    background: #c8e6c9;
+    height: 13px;
+    border-radius: 10px;
+    overflow: hidden;
+    margin-top: 5px;
+}
+
+.progress-bar {
+    background: #43a047;
+    height: 100%;
+    width: 0%;
+    transition: width 0.3s;
+}
+
+#status {
+    color: #555;
+    margin: 15px;
+}
+
+footer {
+    text-align: center;
+    padding: 20px;
+    color: #456b4b;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <h1>🌿 Plant Leaf Detection</h1>
+    <p>AI Based Plant Leaf Classification System</p>
+</header>
+
+<div class="container">
+
+    <h2>Detect Plant Leaf</h2>
+    <p>Upload a leaf image or use your webcam to identify it.</p>
+
+    <div class="upload-area">
+        <h3>📷 Upload Leaf Image</h3>
+        <input type="file" id="imageInput" accept="image/*">
+        <br>
+        <img id="preview" alt="Uploaded leaf preview">
+        <br>
+        <button id="predictBtn" onclick="predictImage()" disabled>
+            Detect Leaf
+        </button>
+    </div>
+
+    <h3>OR</h3>
+
+    <button onclick="startWebcam()">Start Webcam</button>
+    <button onclick="stopWebcam()">Stop Webcam</button>
+
+    <div id="webcam-container"></div>
+
+    <button id="webcamPredictBtn" onclick="predictWebcam()" disabled>
+        Detect From Camera
+    </button>
+
+    <p id="status">Loading AI model...</p>
+
+    <div class="result" id="result">
+        <h3>🌱 Detection Result</h3>
+        <h2 id="topPrediction">-</h2>
+        <p id="confidence"></p>
+
+        <h3>All Predictions</h3>
+        <div id="predictionList"></div>
+    </div>
+
+</div>
+
+<footer>
+    Plant Leaf Detection System | Powered by Teachable Machine
+</footer>
+
+<script>
+const MODEL_URL =
+"https://teachablemachine.withgoogle.com/models/d7JSbYgoA/";
+
+let model;
+let webcam;
+let selectedImage = null;
+
+// Load AI model
+async function loadModel() {
+    try {
+        document.getElementById("status").innerText =
+            "Loading AI model...";
+
+        model = await tmImage.load(
+            MODEL_URL + "model.json",
+            MODEL_URL + "metadata.json"
+        );
+
+        document.getElementById("status").innerText =
+            "Model loaded successfully! Upload an image.";
+
+        document.getElementById("predictBtn").disabled = false;
+        document.getElementById("webcamPredictBtn").disabled = false;
+
+    } catch (error) {
+        console.error(error);
+        document.getElementById("status").innerText =
+            "Unable to load model. Check your internet connection and model URL.";
+    }
+}
+
+// Image upload
+document.getElementById("imageInput").addEventListener(
+    "change",
+    function(event) {
+
+        const file = event.target.files[0];
+
+        if (!file) return;
+
+        if (!file.type.startsWith("image/")) {
+            alert("Please select a valid image.");
+            return;
+        }
+
+        const reader = new FileReader();
+
+        reader.onload = function(e) {
+            const preview = document.getElementById("preview");
+
+            preview.src = e.target.result;
+            preview.style.display = "block";
+
+            preview.onload = function() {
+                selectedImage = preview;
+                document.getElementById("result").style.display = "none";
+            };
+        };
+
+        reader.readAsDataURL(file);
+    }
+);
+
+// Predict uploaded image
+async function predictImage() {
+
+    if (!model) {
+        alert("AI model is not loaded yet.");
+        return;
+    }
+
+    if (!selectedImage) {
+        alert("Please upload a leaf image first.");
+        return;
+    }
+
+    try {
+        document.getElementById("status").innerText =
+            "Analyzing leaf image...";
+
+        const predictions = await model.predict(selectedImage);
+
+        displayResults(predictions);
+
+    } catch (error) {
+        console.error(error);
+        document.getElementById("status").innerText =
+            "Image prediction failed.";
+    }
+}
+
+// Start webcam
+async function startWebcam() {
+
+    if (!model) {
+        alert("Please wait until the model loads.");
+        return;
+    }
+
+    try {
+        stopWebcam();
+
+        webcam = new tmImage.Webcam(300, 300, true);
+
+        await webcam.setup();
+        await webcam.play();
+
+        document.getElementById("webcam-container").appendChild(
+            webcam.canvas
+        );
+
+        document.getElementById("status").innerText =
+            "Webcam started successfully.";
+
+        window.requestAnimationFrame(webcamLoop);
+
+    } catch (error) {
+        console.error(error);
+        document.getElementById("status").innerText =
+            "Camera access failed. Allow camera permission or use image upload.";
+    }
+}
+
+// Webcam animation
+async function webcamLoop() {
+
+    if (!webcam) return;
+
+    webcam.update();
+
+    window.requestAnimationFrame(webcamLoop);
+}
+
+// Predict webcam image
+async function predictWebcam() {
+
+    if (!model || !webcam) {
+        alert("Please start the webcam first.");
+        return;
+    }
+
+    try {
+        document.getElementById("status").innerText =
+            "Detecting plant leaf...";
+
+        const predictions = await model.predict(webcam.canvas);
+
+        displayResults(predictions);
+
+    } catch (error) {
+        console.error(error);
+        document.getElementById("status").innerText =
+            "Camera prediction failed.";
+    }
+}
+
+// Display results
+function displayResults(predictions) {
+
+    predictions.sort((a, b) => b.probability - a.probability);
+
+    const best = predictions[0];
+
+    document.getElementById("result").style.display = "block";
+
+    document.getElementById("topPrediction").innerText =
+        best.className;
+
+    document.getElementById("confidence").innerText =
+        "Confidence: " + (best.probability * 100).toFixed(2) + "%";
+
+    const list = document.getElementById("predictionList");
+
+    list.innerHTML = "";
+
+    predictions.forEach(item => {
+
+        const percentage = (item.probability * 100).toFixed(2);
+
+        const div = document.createElement("div");
+        div.className = "prediction";
+
+        const label = document.createElement("strong");
+        label.textContent = item.className + " - " + percentage + "%";
+
+        const progress = document.createElement("div");
+        progress.className = "progress";
+
+        const bar = document.createElement("div");
+        bar.className = "progress-bar";
+        bar.style.width = percentage + "%";
+
+        progress.appendChild(bar);
+        div.appendChild(label);
+        div.appendChild(progress);
+        list.appendChild(div);
+    });
+
+    document.getElementById("status").innerText =
+        "Detection completed successfully!";
+}
+
+// Stop webcam
+function stopWebcam() {
+
+    if (webcam) {
+        webcam.stop();
+
+        const container = document.getElementById("webcam-container");
+        container.innerHTML = "";
+
+        webcam = null;
+    }
+}
+
+// Initialize
+loadModel();
+
+</script>
+
+</body>
+</html>
